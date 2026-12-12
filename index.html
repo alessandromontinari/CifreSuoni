@@ -668,18 +668,18 @@ details.set[open] summary::after { transform: rotate(-135deg); }
 
       <div class="banner" id="banner" hidden><span id="bannerText"></span><button type="button" class="link" id="bannerClose">Ok</button></div>
 
-      <section class="panel ktreep" id="kTreeBox" aria-label="Albero del Morse" hidden>
-        <div class="ktree-h"><b>Albero</b><span class="note"><span class="kc"><i class="d"></i></span> punto &nbsp;<span class="kc"><i class="l"></i></span> linea</span><button type="button" class="link" id="kTreeToggle">Nascondi</button></div>
-        <div class="ktree" id="kTree"></div>
-      </section>
-
-      <div class="kgrid" id="kGrid" hidden></div>
-
       <div class="kpad" id="kPad" hidden>
         <div class="kkeys" id="kKeys"><button type="button" class="kkey" data-e="." aria-label="Punto"><span class="kc"><i class="d"></i></span><small>punto · ←</small></button><button type="button" class="kkey" data-e="-" aria-label="Linea"><span class="kc"><i class="l"></i></span><small>linea · →</small></button></div>
         <div class="kkeys" id="kKey1" hidden><button type="button" class="kkey wide" id="kStraight" aria-label="Tasto: breve punto, lungo linea"><span class="kc"><i class="d"></i><i class="l"></i></span><small>tieni premuto · breve = punto, lungo = linea · barra spaziatrice</small></button></div>
         <div class="kctl"><button type="button" data-e="back" aria-label="Cancella l’ultimo segno">⌫</button><button type="button" data-e=" " id="kSepL">Fine lettera</button><button type="button" data-e="/" id="kSepW">Fine parola</button><button type="button" data-e="enter" class="enter" id="kEnter">Invia</button></div>
       </div>
+
+      <div class="kgrid" id="kGrid" hidden></div>
+
+      <section class="panel ktreep" id="kTreeBox" aria-label="Albero del Morse" hidden>
+        <div class="ktree-h"><b>Albero</b><span class="note"><span class="kc"><i class="d"></i></span> punto &nbsp;<span class="kc"><i class="l"></i></span> linea</span><button type="button" class="link" id="kTreeToggle">Nascondi</button></div>
+        <div class="ktree" id="kTree"></div>
+      </section>
 
       <div class="pad" id="pad" hidden>
         <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button><button type="button" data-k="back" class="u" aria-label="Cancella">⌫</button>
@@ -836,6 +836,7 @@ details.set[open] summary::after { transform: rotate(-135deg); }
           <div class="legend" id="kLegend"></div>
           <div id="kPath"></div>
           <p class="detail" id="kDetail">Tocca una lettera per sentirla e vederla sull’albero.</p>
+          <div class="reset" id="kRestart"></div>
         </section>
 
         <section class="panel" aria-label="Traduttore Morse">
@@ -1448,6 +1449,37 @@ function gradeOf(card, ok, ms, mult) {
   if (ms <= f) return 3;
   if (ms <= 2 * f) return 2;
   return 1;
+}
+/* Morse (strict): the sounds take far more repetitions than the tables. A new letter is never learned at the first go:
+   it must be right 5 times at growing gaps (1, 3, 8, 20, 60 minutes; a quick answer moves one step only), then the reviews
+   start from 1 day and grow more slowly; a mistake sends it back to the start. */
+var STEPS_K = [1, 3, 8, 20, 60];
+function scheduleStrict(o, g, now, ms) {
+  var isNew = !o;
+  o = o ? Object.assign({}, o) : { d: 0, i: 0, e: 250, r: 0, l: 0, s: 0, m: 0, t: 0, li: 0, k: 0, g: 0 };
+  var prevI = o.i, lastAt = o.d - o.i, ni;
+  o.r++; if (g > 0) o.k++;
+  if (isNew) { o.s = g >= 2 ? 1 : 0; o.i = STEPS_K[o.s]; if (g === 0) o.e = 230; }
+  else if (o.s >= 0) {
+    if (g === 0) { o.s = 0; o.i = STEPS_K[0]; o.e = Math.max(130, o.e - 15); }
+    else if (g === 1) o.i = STEPS_K[Math.min(o.s, STEPS_K.length - 1)];
+    else { o.s++; if (o.s >= STEPS_K.length) { o.s = -1; o.i = Math.max(DAY, o.li || 0); o.li = 0; } else o.i = STEPS_K[o.s]; }
+  } else {
+    var elapsed = Math.max(0, now - lastAt), early = elapsed < prevI, f;
+    if (g === 0) { o.l++; o.e = Math.max(130, o.e - 20); o.li = Math.max(DAY, prevI * 0.2); o.s = 0; o.i = STEPS_K[0]; }
+    else {
+      if (g === 1) { o.e = Math.max(130, o.e - 15); f = 1.15; }
+      else if (g === 2) f = 1 + (o.e / 100 - 1) * 0.4;
+      else { o.e = Math.min(300, o.e + 5); f = 1 + (o.e / 100 - 1) * 0.5; }
+      ni = early ? Math.max(prevI, elapsed * f) : prevI * f;
+      o.i = Math.min(180 * DAY, fuzz(ni));
+    }
+  }
+  o.d = now + o.i;
+  if (o.s === -1) o.m = Math.max(o.m || 0, o.i);
+  o.t = o.t ? Math.round(o.t * 0.6 + ms * 0.4) : Math.round(ms);
+  o.g = g;
+  return o;
 }
 function schedule(o, g, now, ms) {
   var isNew = !o;
@@ -3101,13 +3133,14 @@ els.pLevelChecks.addEventListener('change', function (ev) {
 
 /* ---------- reset (in-page confirmation) ---------- */
 var RESET_NAME = { t: 'tabelline', v: 'inverse e potenze', p: 'fonetica', k: 'Morse' };
-function resetBox(el, t) {
+/* keep: a fresh start of the study that keeps the days already done (minutes and streak) */
+function resetBox(el, t, label, keep) {
   function idle() {
-    el.innerHTML = '<button type="button" class="link">Azzera i progressi di questa sezione</button>';
+    el.innerHTML = '<button type="button" class="link">' + (label || 'Azzera i progressi di questa sezione') + '</button>';
     el.firstChild.addEventListener('click', confirmStep);
   }
   function confirmStep() {
-    el.innerHTML = '<span>Cancellare tutti i progressi di ' + RESET_NAME[t] + '?</span><button type="button" class="btn small primary">Azzera</button><button type="button" class="btn small ghost">Annulla</button>';
+    el.innerHTML = '<span>' + (keep ? 'Ricominciare da capo il percorso del ' + RESET_NAME[t] + '? Tutte le lettere tornano nuove; i giorni di allenamento fatti restano.' : 'Cancellare tutti i progressi di ' + RESET_NAME[t] + '?') + '</span><button type="button" class="btn small primary">Azzera</button><button type="button" class="btn small ghost">Annulla</button>';
     el.children[1].addEventListener('click', function () {
       var days = data.m.st.days;
       if (isAr(t)) {
@@ -3119,7 +3152,7 @@ function resetBox(el, t) {
       } else STATE[t] = new Map();
       if (t === 'p') { data.p.w = {}; data.p.pmax = 1; }
       KIND_ORDER[t].forEach(function (k) { delete data.m.st.kinds[k]; });
-      Object.keys(days).forEach(function (d) { delete days[d][t]; });
+      if (!keep) Object.keys(days).forEach(function (d) { delete days[d][t]; });
       RECENT[t] = []; cur[t] = null;
       Store.mark(SEC[t]); Store.mark('m');
       idle(); syncSettingsUI();
@@ -3134,6 +3167,7 @@ resetBox(els.aReset, 't');
 resetBox(els.vReset, 'v');
 resetBox(els.pReset, 'p');
 resetBox(els.kReset, 'k');
+resetBox(document.getElementById('kRestart'), 'k', 'Ricomincia lo studio da capo', true);
 
 /* ---------- backup: move progress to another phone ---------- */
 function setupBackup(cfg) {
@@ -3655,7 +3689,7 @@ function kSubmit(opt) {
       flashHint(card.mode === 'kl' ? 'È la ' + card.ch + ': toccala qui sotto.' : 'Non è quella: guarda il codice sopra e riprova.');
       c.input = ''; kRenderOut(); return;
     }
-    STATE.k.set(card.key, schedule(undefined, 1, nowMin(), ms));
+    STATE.k.set(card.key, scheduleStrict(undefined, 1, nowMin(), ms));
     RECENT.k.push({ key: card.key, fact: card.fact }); if (RECENT.k.length > 8) RECENT.k.shift();
     c.answered = true; c.res = res; c.ms = ms; c.g = 2;
     Store.mark('k');
@@ -3668,11 +3702,11 @@ function kSubmit(opt) {
     g = gradeOf(card, !!res.ok, ms, 1);
     if (c.replays && g > 2) g = 2;
     var prev = STATE.k.get(card.key);
-    o = schedule(prev, g, nowMin(), ms); STATE.k.set(card.key, o); c.wasNew = !prev;
+    o = scheduleStrict(prev, g, nowMin(), ms); STATE.k.set(card.key, o); c.wasNew = !prev;
     /* a swap counts against both letters: heard R and answered C (or asked for R and keyed C) → C comes back too, in the same direction */
     if (!res.ok && res.shown) {
       var och = card.dir === 'rx' ? res.shown : MCODE[res.shown], ok2 = och && och !== card.ch && MORSE[och] ? card.kind + ':' + och : null, po = ok2 ? STATE.k.get(ok2) : null;
-      if (po) { STATE.k.set(ok2, schedule(po, 0, nowMin(), po.t || ms)); c.alsoBad = och; }
+      if (po) { STATE.k.set(ok2, scheduleStrict(po, 0, nowMin(), po.t || ms)); c.alsoBad = och; }
     }
     RECENT.k.push({ key: card.key, fact: card.fact }); if (RECENT.k.length > 8) RECENT.k.shift();
   }
@@ -5001,7 +5035,7 @@ window.addEventListener('pagehide', gPause);
 Store.loadLocal();
 buildFocusOptions();
 kTreeInit();
-els.kPathNote.innerHTML = 'Le lettere arrivano in quest’ordine, scendendo l’albero: prima quelle di un segno, poi di due, tre e quattro. Ognuna la impari nei due versi: la barretta a sinistra è l’ascolto, quella a destra la trasmissione. La prossima nuova è bordata di blu. Tocca una lettera per sentirla.';
+els.kPathNote.innerHTML = 'Le lettere arrivano in quest’ordine, scendendo l’albero: prima quelle di un segno, poi di due, tre e quattro. Ognuna la impari nei due versi: la barretta a sinistra è l’ascolto, quella a destra la trasmissione. La prossima nuova è bordata di blu. Tocca una lettera per sentirla. Una lettera conta come imparata solo dopo 5 risposte giuste a distanza crescente (1, 3, 8, 20 e 60 minuti); poi torna il giorno dopo e i ripassi si allungano piano.';
 renderPhonRef();
 syncSettingsUI();
 renderStoreNote();

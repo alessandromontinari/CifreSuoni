@@ -1,6 +1,6 @@
 /* Cifre e Suoni service worker: keeps the app usable offline. */
 const PREFIX = 'cifresuoni-';
-const CACHE = PREFIX + '2026-12-08-1';
+const CACHE = PREFIX + '2026-12-10-3';
 const PRECACHE = [
   "./",
   "./index.html",
